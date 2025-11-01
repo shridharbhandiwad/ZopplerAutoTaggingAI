@@ -1,0 +1,65 @@
+version: '3.8'
+
+services:
+  # Mock external algorithm API
+  mock-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.pipeline
+    command: python -m radar_pipeline.api_client.mock_server
+    ports:
+      - "8080:8080"
+    networks:
+      - radar-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Inference API service
+  inference-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.inference
+    ports:
+      - "5000:5000"
+    volumes:
+      - ../models:/app/models:ro
+      - ../data:/app/data:ro
+    environment:
+      - MODEL_PATH=/app/models/best_model.pth
+      - LOG_LEVEL=INFO
+    networks:
+      - radar-network
+    depends_on:
+      - mock-api
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Data pipeline worker
+  pipeline-worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.pipeline
+    volumes:
+      - ../data:/app/data
+    environment:
+      - API_BASE_URL=http://mock-api:8080
+      - FEATURE_STORE_PATH=/app/data/features
+      - LOG_LEVEL=INFO
+    networks:
+      - radar-network
+    depends_on:
+      - mock-api
+
+networks:
+  radar-network:
+    driver: bridge
+
+volumes:
+  models-volume:
+  data-volume:
